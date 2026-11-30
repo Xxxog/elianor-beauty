@@ -7,7 +7,8 @@ service cloud.firestore {
         && request.auth.token.email_verified == true
         && request.auth.token.email.lower() in [
           'orneliadick@icloud.com',
-          'bernardinzante@gmail.com'
+          'bernardinzante@gmail.com',
+          'odilongaboutou@gmail.com'
         ];
     }
     match /config/{id}     { allow read: if true; allow write: if staff(); }
