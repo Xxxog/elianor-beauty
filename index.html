@@ -166,11 +166,16 @@ var DEF={name:'Elianor Beauty',tagline:'Ongles, pédicure et nail art à Lomé',
 
 var db=null,user=null,isEditor=false,ready=false;
 var S={cfg:JSON.parse(JSON.stringify(DEF)),cfgExists:false,services:[],rdv:[],notes:{},view:'vitrine',agendaDate:todayStr(),clientQ:'',
- loaded:{cfg:false,svc:false,rdv:false},err:'',modal:null,toast:'',book:{svc:null,date:null,time:null,name:'',op:null,ok:false},delArm:false};
+ loaded:{cfg:false,svc:false,rdv:false},err:'',modal:null,toast:'',book:{svcs:[],date:null,time:null,name:'',op:null,ok:false},delArm:false};
 
 /* ---------- logique métier ---------- */
 function money(n){return Number(n||0).toLocaleString('fr-FR')+' '+S.cfg.currency}
 function priceLabel(s){var m=Number(s.price||0).toLocaleString('fr-FR');if(s.priceMax)return m+' – '+Number(s.priceMax).toLocaleString('fr-FR')+' '+S.cfg.currency;return(s.from?'dès ':'')+m+' '+S.cfg.currency+(s.extra?' / ongle':'')}
+function bookSel(){return S.services.filter(function(x){return S.book.svcs.indexOf(x.id)>=0})}
+function bookTot(){var l=bookSel(),t={n:l.length,min:0,max:0,dur:0,range:false,from:false,names:l.map(function(x){return x.name})};l.forEach(function(x){var a=Number(x.price)||0,b=Number(x.priceMax)||a;t.min+=a;t.max+=b;t.dur+=Number(x.duration)||0;if(x.priceMax&&b>a)t.range=true;if(x.from)t.from=true});return t}
+function totLabel(t){var f=function(n){return Number(n).toLocaleString('fr-FR')};if(t.range)return f(t.min)+' – '+f(t.max)+' '+S.cfg.currency;return(t.from?'dès ':'')+f(t.min)+' '+S.cfg.currency}
+function durLabel(m){var h=Math.floor(m/60),r=m%60;return h?(h+' h'+(r?(' '+(r<10?'0':'')+r):'')):(r+' min')}
+function listFr(a){return a.length<2?a.join(''):a.slice(0,-1).join(', ')+' et '+a[a.length-1]}
 function activeR(r){return r.status!=='cancelled'&&r.status!=='noshow'}
 function clientKey(r){var p=digits(r.phone);return p||('n_'+String(r.clientName||'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,''))}
 function overlaps(a,b){return a.date===b.date&&toMin(a.start)<toMin(b.end)&&toMin(b.start)<toMin(a.end)}
@@ -240,23 +245,23 @@ function vTop(){
    +(isEditor?(S.view==='vitrine'?'<button class="btn sm" data-act="view" data-v="today">Espace pro</button>':'<button class="btn sm ghost" data-act="view" data-v="vitrine">Voir la vitrine</button>'):'')+'</div>';
 }
 function bookCta(){
-  var sv=S.services.filter(function(x){return x.id===S.book.svc})[0];if(!sv)return '';
-  var dep=depositFor(sv.price),ops=opList(),op=ops.filter(function(o){return o[0]===S.book.op})[0];
+  var tt=bookTot();if(!tt.n)return '';
+  var dep=depositFor(tt.min),ops=opList(),op=ops.filter(function(o){return o[0]===S.book.op})[0];
   var miss=[];if(!S.book.name.trim())miss.push('votre nom');if(dep>0&&!op)miss.push('le mode de paiement');if(dep>0&&op&&!op[2])miss.push('le numéro de paiement (à renseigner dans Réglages)');if(dep>0&&!S.book.ok)miss.push('la case de l\'acompte');
   if(!digits(S.cfg.whatsapp))return '<p class="small" style="color:var(--warn)">Le numéro WhatsApp du salon n\'est pas encore renseigné.</p>';
   if(miss.length)return '<span class="btn primary" aria-disabled="true" style="opacity:.45;cursor:not-allowed">Envoyer ma demande sur WhatsApp</span><p class="small muted">Il reste à compléter : '+esc(miss.join(', '))+'.</p>';
-  var msg='Bonjour '+S.cfg.name+', je souhaite réserver : '+sv.name+' le '+fmtLong(S.book.date)+' à '+S.book.time+'. Nom : '+S.book.name.trim()+'.'+(outHours(S.book.date,S.book.time)?' Je sais que cette heure est hors horaires d\'ouverture et qu\'une majoration peut s\'appliquer.':'')
+  var msg='Bonjour '+S.cfg.name+', je souhaite réserver : '+listFr(tt.names)+(tt.n>1?' (durée totale environ '+durLabel(tt.dur)+', total '+totLabel(tt)+')':'')+' le '+fmtLong(S.book.date)+' à '+S.book.time+'. Nom : '+S.book.name.trim()+'.'+(outHours(S.book.date,S.book.time)?' Je sais que cette heure est hors horaires d\'ouverture et qu\'une majoration peut s\'appliquer.':'')
    +(dep>0?' J\'ai pris connaissance des conditions : acompte de '+money(dep)+' obligatoire et non remboursable, même en cas d\'annulation. Acompte envoyé par '+op[1]+' au '+fmtPhone(op[2])+', je joins la capture du paiement.':'');
   return '<a class="btn primary" target="_blank" rel="noopener" href="'+esc(wa(S.cfg.whatsapp,msg))+'">Envoyer ma demande sur WhatsApp</a>';
 }
 function bookRest(){
-  var sv=S.services.filter(function(x){return x.id===S.book.svc})[0];if(!sv||!S.book.date||!S.book.time)return '';
+  var tt=bookTot();if(!tt.n||!S.book.date||!S.book.time)return '';
   if(S.book.date<todayStr())return '<p class="small" style="color:var(--warn);margin-top:8px">Cette date est passée, choisissez un autre jour.</p>';
-  var p=Number(sv.price)||0,dep=depositFor(p),ops=opList(),op=ops.filter(function(o){return o[0]===S.book.op})[0];
+  var p=tt.min,dep=depositFor(p),ops=opList(),op=ops.filter(function(o){return o[0]===S.book.op})[0];
   var h='<div class="card form" style="margin-top:12px"><label>Votre prénom et nom<input id="bk-name" value="'+esc(S.book.name)+'" autocomplete="name" placeholder="Ex. Ama Kodjo"></label>'
-   +'<div class="small"><div class="row between"><span class="muted">'+esc(sv.name)+'</span><b>'+esc(priceLabel(sv))+'</b></div>'
+   +'<div class="small">'+bookSel().map(function(x){return '<div class="row between"><span class="muted">'+esc(x.name)+'</span><b style="white-space:nowrap">'+esc(priceLabel(x))+'</b></div>'}).join('')+(tt.n>1?'<div class="row between" style="margin-top:6px"><span>Total ('+esc(durLabel(tt.dur))+')</span><b>'+esc(totLabel(tt))+'</b></div>':'')
    +'<div class="row between"><span class="muted">Le '+esc(fmtLong(S.book.date))+' à '+esc(S.book.time)+'</span><span></span></div>'
-   +(dep>0?'<div class="row between" style="margin-top:6px"><span class="muted">Acompte à payer maintenant (inclus dans le tarif)</span><b>'+esc(money(dep))+'</b></div><div class="row between"><span class="muted">Reste à régler au salon</span><b>'+(sv.priceMax?'selon le tarif final':esc(money(Math.max(0,p-dep))))+'</b></div>':'')+'</div>';
+   +(dep>0?'<div class="row between" style="margin-top:6px"><span class="muted">Acompte à payer maintenant (inclus dans le tarif)</span><b>'+esc(money(dep))+'</b></div><div class="row between"><span class="muted">Reste à régler au salon</span><b>'+(tt.range?'selon le tarif final':esc(money(Math.max(0,p-dep))))+'</b></div>':'')+'</div>';
   if(outHours(S.book.date,S.book.time)){var dh=hoursFor(S.book.date);h+='<p class="small" style="color:var(--warn)">Cette heure est en dehors de nos horaires d\'ouverture'+(dh?' ('+esc(hh(dh.open))+' à '+esc(hh(dh.close))+')':'')+' : une majoration peut s\'appliquer, le salon vous confirmera le montant.</p>'}
   if(dep>0){
     h+='<div><div class="small muted" style="margin-bottom:6px;font-weight:600">Payez l\'acompte sur le numéro d\'Elianor Beauty, au choix</div><div class="pills" style="flex-wrap:wrap">'
@@ -279,21 +284,22 @@ function vVitrine(){
    +'<div class="card"><h3>À votre heure</h3><p class="muted small">Vous choisissez le jour et l\'heure, c\'est le salon qui s\'organise autour de vous.</p></div>'
    +'<div class="card"><h3>Rappel sur WhatsApp</h3><p class="muted small">Le salon vous écrit la veille pour confirmer. Plus de rendez-vous oubliés.</p></div>'
    +'<div class="card"><h3>Votre historique retenu</h3><p class="muted small">Vos prestations passées sont gardées pour des conseils plus justes à chaque visite.</p></div></div>';
-  h+='<h2 id="prestations">Nos prestations</h2>';
+  h+='<h2 id="prestations">Nos prestations</h2><p class="small muted" style="margin:-4px 0 10px">Touchez une prestation pour l\'ajouter. Vous pouvez en choisir plusieurs, touchez à nouveau pour la retirer.</p>';
   if(!svcs.length)h+='<div class="empty">Les prestations arrivent bientôt.</div>';
   cats.forEach(function(c){
     h+='<div class="cat">'+esc(c)+'</div><div class="list">';
     svcs.filter(function(s){return(s.cat||'Prestations')===c}).forEach(function(s){
-      h+='<button class="svc'+(S.book.svc===s.id?' sel':'')+'" data-act="picksvc" data-id="'+esc(s.id)+'"><span><b>'+esc(s.name)+'</b><span class="small muted">'+esc(s.duration)+' min</span></span><span class="price">'+esc(priceLabel(s))+'</span></button>';
+      h+='<button class="svc'+(S.book.svcs.indexOf(s.id)>=0?' sel':'')+'" data-act="picksvc" data-id="'+esc(s.id)+'" aria-pressed="'+(S.book.svcs.indexOf(s.id)>=0)+'"><span><b>'+(S.book.svcs.indexOf(s.id)>=0?'✓ ':'')+esc(s.name)+'</b><span class="small muted">'+esc(s.duration)+' min</span></span><span class="price">'+esc(priceLabel(s))+'</span></button>';
     });h+='</div>';
   });
   if(extras.length){h+='<div class="cat">Décos ongles</div><div class="card"><div class="two" style="gap:6px 18px">'+extras.map(function(x){return '<div class="row between small"><span>'+esc(x.name)+'</span><b style="white-space:nowrap">'+esc(priceLabel(x))+'</b></div>'}).join('')+'</div></div>'}
   if(S.cfg.priceNote)h+='<p class="small muted" style="margin-top:10px">'+esc(S.cfg.priceNote)+'</p>';
   var dep0=Number(S.cfg.deposit)||0;
   if(dep0>0)h+='<div class="banner" style="margin-top:14px"><b>Acompte de '+esc(money(dep0))+' pour garantir votre rendez-vous</b><span class="small muted">L\'acompte est obligatoire et fait partie du tarif total. Il se règle par TMoney ou Flooz sur le numéro du salon. Il n\'est pas remboursable, que vous annuliez ou non votre rendez-vous pour ce jour-là.</span></div>';
-  var sv=S.services.filter(function(s){return s.id===S.book.svc})[0];
-  if(sv){
-    h+='<h2>Votre rendez-vous</h2><div class="card form"><p class="small muted">Choisissez le jour et l\'heure qui vous arrangent : le salon s\'adapte à vous et confirme ensuite avec vous sur WhatsApp. Nos prestations sont disponibles 24h/24 sur rendez-vous.</p>'
+  var tt=bookTot();
+  if(tt.n){
+    h+='<h2 id="rdv">Votre rendez-vous</h2><div class="banner" style="margin-bottom:10px"><b>'+tt.n+' prestation'+(tt.n>1?'s':'')+' choisie'+(tt.n>1?'s':'')+' : '+esc(totLabel(tt))+'</b><span class="small muted">'+esc(listFr(tt.names))+'. Durée estimée : '+esc(durLabel(tt.dur))+'.</span></div>'
+     +'<div class="card form"><p class="small muted">Choisissez le jour et l\'heure qui vous arrangent : le salon s\'adapte à vous et confirme ensuite avec vous sur WhatsApp. Nos prestations sont disponibles 24h/24 sur rendez-vous.</p>'
      +'<div class="two"><label>Jour<input id="bk-date" type="date" min="'+todayStr()+'" value="'+esc(S.book.date||'')+'"></label><label>Heure<input id="bk-time" type="time" value="'+esc(S.book.time||'')+'"></label></div></div>'
      +'<div id="bk-rest">'+bookRest()+'</div>';
   }
@@ -480,7 +486,7 @@ document.addEventListener('click',async function(e){
   if(a==='scroll'){e.preventDefault();var p=$('#prestations');if(p)p.scrollIntoView({behavior:'smooth'});return}
   if(a==='view'){S.view=v;render();window.scrollTo(0,0);return}
   if(a==='close'){closeModal();return}
-  if(a==='picksvc'){S.book.svc=id;render();return}
+  if(a==='picksvc'){var ix=S.book.svcs.indexOf(id);if(ix>=0)S.book.svcs.splice(ix,1);else S.book.svcs.push(id);render();return}
   if(a==='login'){openModal(loginHtml());S.modal={type:'login'};return}
   if(a==='logout'){try{await window.fbAuth.signOut()}catch(x){}location.reload();return}
   if(a==='pickop'){S.book.op=v;refreshBook();return}
