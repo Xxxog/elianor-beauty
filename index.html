@@ -166,7 +166,7 @@ var DEF={name:'Elianor Beauty',tagline:'Ongles, pédicure et nail art à Lomé',
 
 var db=null,user=null,isEditor=false,ready=false;
 var S={cfg:JSON.parse(JSON.stringify(DEF)),cfgExists:false,services:[],rdv:[],notes:{},view:'vitrine',agendaDate:todayStr(),clientQ:'',
- loaded:{cfg:false,svc:false,rdv:false},err:'',modal:null,toast:'',book:{svcs:[],date:null,time:null,name:'',op:null,ok:false},delArm:false};
+ loaded:{cfg:false,svc:false,rdv:false},err:'',modal:null,toast:'',book:{svcs:[],date:null,time:null,name:'',phone:'',op:null,ok:false,sent:null,sending:false},delArm:false};
 
 /* ---------- logique métier ---------- */
 function money(n){return Number(n||0).toLocaleString('fr-FR')+' '+S.cfg.currency}
@@ -231,8 +231,8 @@ function rdvCard(r,all){
    +(r.note?'<div class="small muted">'+esc(r.note)+'</div>':'')
    +(r.deposit>0?'<div class="small" style="margin-top:4px">'+(r.depositPaid?'<span class="chip confirmed">Acompte reçu</span> <span class="muted">Reste à régler : '+money(Math.max(0,(r.price||0)-r.deposit))+'</span>':'<span class="chip pending">Acompte '+money(r.deposit)+' en attente</span>')+'</div>':'')
    +'<div class="acts">'
-   +(r.deposit>0&&!r.depositPaid&&(r.status==='pending'||r.status==='confirmed')?'<button class="btn sm primary" data-act="dep" data-id="'+esc(r.id)+'" data-v="1">Acompte reçu</button>':'')
-   +(r.status==='pending'?'<button class="btn sm primary" data-act="status" data-id="'+esc(r.id)+'" data-v="confirmed">Confirmer</button>':'')
+   +(r.deposit>0&&!r.depositPaid&&r.status==='pending'?'<button class="btn sm primary" data-act="valid" data-id="'+esc(r.id)+'">Acompte reçu : confirmer</button>':(r.deposit>0&&!r.depositPaid&&r.status==='confirmed'?'<button class="btn sm primary" data-act="dep" data-id="'+esc(r.id)+'" data-v="1">Acompte reçu</button>':''))
+   +(r.status==='pending'?'<button class="btn sm '+(r.deposit>0&&!r.depositPaid?'ghost':'primary')+'" data-act="status" data-id="'+esc(r.id)+'" data-v="confirmed">'+(r.deposit>0&&!r.depositPaid?'Confirmer sans acompte':'Confirmer')+'</button>':'')
    +((r.status==='confirmed'||r.status==='pending')?'<button class="btn sm" data-act="status" data-id="'+esc(r.id)+'" data-v="done">Terminé</button><button class="btn sm ghost" data-act="status" data-id="'+esc(r.id)+'" data-v="noshow">Absente</button><button class="btn sm ghost" data-act="status" data-id="'+esc(r.id)+'" data-v="cancelled">Annuler</button>':'')
    +((r.status==='done'||r.status==='cancelled'||r.status==='noshow')?'<button class="btn sm ghost" data-act="status" data-id="'+esc(r.id)+'" data-v="confirmed">Rétablir</button>':'')
    +waBtn(r.phone,msgConfirm(r),'WhatsApp','ghost')
@@ -244,21 +244,38 @@ function vTop(){
   return '<div class="top"><div class="brand">'+logo()+'<span>'+esc(S.cfg.name)+'</span></div>'
    +(isEditor?(S.view==='vitrine'?'<button class="btn sm" data-act="view" data-v="today">Espace pro</button>':'<button class="btn sm ghost" data-act="view" data-v="vitrine">Voir la vitrine</button>'):'')+'</div>';
 }
+function bookMsg(saved){
+  var tt=bookTot(),dep=depositFor(tt.min),op=opList().filter(function(o){return o[0]===S.book.op})[0];
+  return 'Bonjour '+S.cfg.name+', je souhaite réserver : '+listFr(tt.names)+(tt.n>1?' (durée totale environ '+durLabel(tt.dur)+', total '+totLabel(tt)+')':'')+' le '+fmtLong(S.book.date)+' à '+S.book.time+'. Nom : '+S.book.name.trim()+'.'+(outHours(S.book.date,S.book.time)?' Je sais que cette heure est hors horaires d\'ouverture et qu\'une majoration peut s\'appliquer.':'')
+   +(saved?' Ma demande est déjà enregistrée sur votre site.':'')
+   +(dep>0&&op?' J\'ai pris connaissance des conditions : acompte de '+money(dep)+' obligatoire et non remboursable, même en cas d\'annulation. Acompte envoyé par '+op[1]+' au '+fmtPhone(op[2])+', je joins la capture du paiement.':'');
+}
 function bookCta(){
   var tt=bookTot();if(!tt.n)return '';
   var dep=depositFor(tt.min),ops=opList(),op=ops.filter(function(o){return o[0]===S.book.op})[0];
   var miss=[];if(!S.book.name.trim())miss.push('votre nom');if(dep>0&&!op)miss.push('le mode de paiement');if(dep>0&&op&&!op[2])miss.push('le numéro de paiement (à renseigner dans Réglages)');if(dep>0&&!S.book.ok)miss.push('la case de l\'acompte');
   if(!digits(S.cfg.whatsapp))return '<p class="small" style="color:var(--warn)">Le numéro WhatsApp du salon n\'est pas encore renseigné.</p>';
-  if(miss.length)return '<span class="btn primary" aria-disabled="true" style="opacity:.45;cursor:not-allowed">Envoyer ma demande sur WhatsApp</span><p class="small muted">Il reste à compléter : '+esc(miss.join(', '))+'.</p>';
-  var msg='Bonjour '+S.cfg.name+', je souhaite réserver : '+listFr(tt.names)+(tt.n>1?' (durée totale environ '+durLabel(tt.dur)+', total '+totLabel(tt)+')':'')+' le '+fmtLong(S.book.date)+' à '+S.book.time+'. Nom : '+S.book.name.trim()+'.'+(outHours(S.book.date,S.book.time)?' Je sais que cette heure est hors horaires d\'ouverture et qu\'une majoration peut s\'appliquer.':'')
-   +(dep>0?' J\'ai pris connaissance des conditions : acompte de '+money(dep)+' obligatoire et non remboursable, même en cas d\'annulation. Acompte envoyé par '+op[1]+' au '+fmtPhone(op[2])+', je joins la capture du paiement.':'');
-  return '<a class="btn primary" target="_blank" rel="noopener" href="'+esc(wa(S.cfg.whatsapp,msg))+'">Envoyer ma demande sur WhatsApp</a>';
+  if(miss.length)return '<span class="btn primary" aria-disabled="true" style="opacity:.45;cursor:not-allowed">Envoyer ma demande</span><p class="small muted">Il reste à compléter : '+esc(miss.join(', '))+'.</p>';
+  return '<button class="btn primary" type="button" data-act="booksend"'+(S.book.sending?' disabled style="opacity:.6"':'')+'>'+(S.book.sending?'Envoi en cours…':'Envoyer ma demande')+'</button>';
+}
+function bookSent(){
+  var s=S.book.sent,dep=s.dep,h='<div class="card form" style="margin-top:12px">';
+  if(s.ok){
+    h+='<h3 style="margin:0">Demande enregistrée ✓</h3><p class="small">'+esc(s.recap)+'</p>'
+     +(dep>0?'<p class="small">Dernière étape : envoyez la capture de votre paiement d\'acompte ('+esc(money(dep))+') sur WhatsApp. Votre rendez-vous sera confirmé par le salon dès réception.</p>':'<p class="small">Le salon vous confirmera votre heure sur WhatsApp.</p>')
+     +'<a class="btn primary" target="_blank" rel="noopener" href="'+esc(s.wa)+'">'+(dep>0?'Envoyer la capture sur WhatsApp':'Ouvrir WhatsApp')+'</a>';
+  }else{
+    h+='<h3 style="margin:0">Envoyez votre demande sur WhatsApp</h3><p class="small" style="color:var(--warn)">Nous n\'avons pas pu l\'enregistrer automatiquement. Pas de souci : envoyez-la directement sur WhatsApp, le salon la traitera.</p>'
+     +'<a class="btn primary" target="_blank" rel="noopener" href="'+esc(s.wa)+'">Envoyer ma demande sur WhatsApp</a>';
+  }
+  return h+'<button class="btn sm ghost" type="button" data-act="booknew">Faire une autre demande</button></div>';
 }
 function bookRest(){
+  if(S.book.sent)return bookSent();
   var tt=bookTot();if(!tt.n||!S.book.date||!S.book.time)return '';
   if(S.book.date<todayStr())return '<p class="small" style="color:var(--warn);margin-top:8px">Cette date est passée, choisissez un autre jour.</p>';
   var p=tt.min,dep=depositFor(p),ops=opList(),op=ops.filter(function(o){return o[0]===S.book.op})[0];
-  var h='<div class="card form" style="margin-top:12px"><label>Votre prénom et nom<input id="bk-name" value="'+esc(S.book.name)+'" autocomplete="name" placeholder="Ex. Ama Kodjo"></label>'
+  var h='<div class="card form" style="margin-top:12px"><label>Votre prénom et nom<input id="bk-name" value="'+esc(S.book.name)+'" autocomplete="name" placeholder="Ex. Ama Kodjo"></label><label>Votre numéro WhatsApp (facultatif, pour recevoir la confirmation)<input id="bk-phone" value="'+esc(S.book.phone)+'" inputmode="tel" autocomplete="tel" placeholder="Ex. 22890000000"></label>'
    +'<div class="small">'+bookSel().map(function(x){return '<div class="row between"><span class="muted">'+esc(x.name)+'</span><b style="white-space:nowrap">'+esc(priceLabel(x))+'</b></div>'}).join('')+(tt.n>1?'<div class="row between" style="margin-top:6px"><span>Total ('+esc(durLabel(tt.dur))+')</span><b>'+esc(totLabel(tt))+'</b></div>':'')
    +'<div class="row between"><span class="muted">Le '+esc(fmtLong(S.book.date))+' à '+esc(S.book.time)+'</span><span></span></div>'
    +(dep>0?'<div class="row between" style="margin-top:6px"><span class="muted">Acompte à payer maintenant (inclus dans le tarif)</span><b>'+esc(money(dep))+'</b></div><div class="row between"><span class="muted">Reste à régler au salon</span><b>'+(tt.range?'selon le tarif final':esc(money(Math.max(0,p-dep))))+'</b></div>':'')+'</div>';
@@ -266,10 +283,10 @@ function bookRest(){
   if(dep>0){
     h+='<div><div class="small muted" style="margin-bottom:6px;font-weight:600">Payez l\'acompte sur le numéro d\'Elianor Beauty, au choix</div><div class="pills" style="flex-wrap:wrap">'
      +ops.map(function(o){return '<button class="pill'+(S.book.op===o[0]?' sel':'')+'" data-act="pickop" data-v="'+o[0]+'" style="text-align:left"><span style="display:block">'+esc(o[1])+'</span><span style="display:block;font-size:13px;font-weight:600">'+(o[2]?esc(fmtPhone(o[2])):'à renseigner')+'</span></button>'}).join('')+'</div>'
-     +(op&&op[2]?'<p class="small muted" style="margin-top:8px">Envoyez '+esc(money(dep))+' par '+esc(op[1])+' au <b>'+esc(fmtPhone(op[2]))+'</b> (Elianor Beauty), puis envoyez votre demande avec la capture du paiement. <button class="btn sm ghost" data-act="copynum" data-v="'+esc(op[2])+'">Copier le numéro</button></p>':'')+'</div>'
+     +(op&&op[2]?'<p class="small muted" style="margin-top:8px">Envoyez '+esc(money(dep))+' par '+esc(op[1])+' au <b>'+esc(fmtPhone(op[2]))+'</b> (Elianor Beauty), puis envoyez votre demande ci-dessous. Vous pourrez ensuite envoyer la capture du paiement sur WhatsApp. <button class="btn sm ghost" data-act="copynum" data-v="'+esc(op[2])+'">Copier le numéro</button></p>':'')+'</div>'
      +'<label style="grid-auto-flow:column;align-items:start;justify-content:start;gap:10px;color:var(--text);font-weight:500;line-height:1.4"><input type="checkbox" id="bk-ok" style="width:auto;margin-top:3px"'+(S.book.ok?' checked':'')+'><span>Je comprends que l\'acompte de '+esc(money(dep))+' est obligatoire pour garantir mon rendez-vous et qu\'il n\'est pas remboursable, que j\'annule ou non ce rendez-vous pour ce jour-là.</span></label>';
   }
-  return h+'<div id="bk-cta">'+bookCta()+'</div><p class="small muted">Votre demande part sur WhatsApp. Le salon confirme votre heure en réponse, ou vous propose l\'heure la plus proche si besoin.</p></div>';
+  return h+'<div id="bk-cta">'+bookCta()+'</div><p class="small muted">Votre demande est enregistrée tout de suite chez le salon, qui la confirme (ou vous propose l\'heure la plus proche si besoin). Votre nom et numéro servent uniquement à gérer ce rendez-vous.</p></div>';
 }
 function refreshBook(){var r=$('#bk-rest');if(r)r.innerHTML=bookRest()}
 function refreshCta(){var c=$('#bk-cta');if(c)c.innerHTML=bookCta()}
@@ -368,7 +385,7 @@ function vRappels(){
   rem.forEach(function(r){h+='<div class="item"><div class="row between"><div><b>'+esc(r.clientName)+'</b><div class="small muted" style="text-transform:capitalize">'+esc(dayWord(r.date))+' à '+esc(r.start)+' · '+esc(r.serviceName)+'</div></div>'+(r.reminded?'<span class="chip confirmed">Envoyé</span>':'<span class="chip pending">À envoyer</span>')+'</div><div class="acts">'+waBtn(r.phone,msgRemind(r),'Ouvrir WhatsApp','primary')+'<button class="btn sm ghost" data-act="reminded" data-id="'+esc(r.id)+'" data-v="'+(r.reminded?'0':'1')+'">'+(r.reminded?'Remettre à envoyer':'Marquer envoyé')+'</button></div></div>'});
   h+=(rem.length?'':'<div class="empty card">Aucun rappel à prévoir.</div>')+'</div>';
   h+='<h2>Demandes à confirmer</h2><div class="list">';
-  pend.forEach(function(r){h+='<div class="item"><div class="row between"><div><b>'+esc(r.clientName)+'</b><div class="small muted" style="text-transform:capitalize">'+esc(fmtLong(r.date))+' à '+esc(r.start)+' · '+esc(r.serviceName)+(r.deposit>0?' · acompte '+(r.depositPaid?'reçu':'en attente'):'')+'</div></div>'+chip('pending')+'</div><div class="acts"><button class="btn sm primary" data-act="status" data-id="'+esc(r.id)+'" data-v="confirmed">Confirmer</button>'+waBtn(r.phone,msgConfirm(r),'Prévenir sur WhatsApp','ghost')+'</div></div>'});
+  pend.forEach(function(r){h+='<div class="item"><div class="row between"><div><b>'+esc(r.clientName)+'</b><div class="small muted" style="text-transform:capitalize">'+esc(fmtLong(r.date))+' à '+esc(r.start)+' · '+esc(r.serviceName)+(r.deposit>0?' · acompte '+(r.depositPaid?'reçu':'en attente'):'')+(r.source==='site'?' · demande du site':'')+'</div>'+(r.note?'<div class="small muted">'+esc(r.note)+'</div>':'')+'</div>'+chip('pending')+'</div><div class="acts">'+(r.deposit>0&&!r.depositPaid?'<button class="btn sm primary" data-act="valid" data-id="'+esc(r.id)+'">Acompte reçu : confirmer</button><button class="btn sm ghost" data-act="status" data-id="'+esc(r.id)+'" data-v="confirmed">Confirmer sans acompte</button>':'<button class="btn sm primary" data-act="status" data-id="'+esc(r.id)+'" data-v="confirmed">Confirmer</button>')+'<button class="btn sm ghost" data-act="status" data-id="'+esc(r.id)+'" data-v="cancelled">Refuser</button>'+waBtn(r.phone,msgConfirm(r),'Prévenir sur WhatsApp','ghost')+'</div></div>'});
   h+=(pend.length?'':'<div class="empty card">Toutes les demandes sont confirmées.</div>')+'</div>';
   h+='<h2>Clientes à relancer</h2><p class="small muted" style="margin:-4px 0 10px">Sans visite depuis 45 jours ou plus, et aucun rendez-vous prévu.</p><div class="list">';
   rel.forEach(function(c){h+='<div class="item"><div class="row between"><div><b>'+esc(c.name)+'</b><div class="small muted">Dernière visite le '+esc(fmtShort(c.last))+' · '+money(c.spent)+' dépensés</div></div></div><div class="acts">'+waBtn(c.phone,msgRelance(c),'Relancer sur WhatsApp','primary')+'</div></div>'});
@@ -433,7 +450,7 @@ function rdvModal(r){
   var h='<div class="row between" style="margin-bottom:12px"><h2 style="margin:0">'+(isNew?'Nouveau rendez-vous':'Modifier le rendez-vous')+'</h2><button class="btn sm ghost" data-act="close">Fermer</button></div>'
    +'<form class="form" id="rdvform" data-id="'+esc(r.id||'')+'"><datalist id="cl-list">'+cl.map(function(c){return '<option value="'+esc(c.name)+'">'}).join('')+'</datalist>'
    +'<div class="two"><label>Nom de la cliente<input id="f-name" list="cl-list" required value="'+esc(r.clientName||'')+'" autocomplete="off"></label><label>Téléphone / WhatsApp<input id="f-phone" inputmode="tel" value="'+esc(r.phone||'')+'" placeholder="22890000000"></label></div>'
-   +'<label>Prestation<select id="f-svc">'+(S.services.length?'':'<option value="">Aucune prestation (ajoutez-en dans Réglages)</option>')+svcOptions(r.serviceId)+'</select></label>'
+   +'<label>Prestation<select id="f-svc">'+(S.services.length?'':'<option value="">Aucune prestation (ajoutez-en dans Réglages)</option>')+(r.id&&!r.serviceId&&r.serviceName?'<option value="" selected>'+esc(r.serviceName)+'</option>':'')+svcOptions(r.serviceId)+'</select></label>'
    +'<div class="two"><label>Date<input id="f-date" type="date" required value="'+esc(r.date||S.agendaDate)+'"></label><label>Heure de début<input id="f-start" type="time" required step="900" value="'+esc(r.start||'10:00')+'"></label></div>'
    +'<div class="two"><label>Durée (min)<input id="f-dur" type="number" min="5" step="5" value="'+esc(r.duration||30)+'"></label><label>Prix ('+esc(S.cfg.currency)+')<input id="f-price" type="number" min="0" step="any" value="'+esc(r.price==null?'':r.price)+'"></label></div>'
    +'<div class="two"><label>Acompte ('+esc(S.cfg.currency)+')<input id="f-dep" type="number" min="0" step="any" value="'+esc(r.deposit!=null?r.deposit:(r.id?0:depositFor(r.price)))+'"></label><label style="grid-auto-flow:column;align-items:center;justify-content:start;gap:8px;padding-top:20px"><input type="checkbox" id="f-deppaid" style="width:auto"'+(r.depositPaid?' checked':'')+'>Acompte reçu</label></div>'
@@ -490,6 +507,16 @@ document.addEventListener('click',async function(e){
   if(a==='login'){openModal(loginHtml());S.modal={type:'login'};return}
   if(a==='logout'){try{await window.fbAuth.signOut()}catch(x){}location.reload();return}
   if(a==='pickop'){S.book.op=v;refreshBook();return}
+  if(a==='booknew'){S.book={svcs:[],date:null,time:null,name:'',phone:'',op:null,ok:false,sent:null,sending:false};render();window.scrollTo(0,0);return}
+  if(a==='booksend'){
+    if(S.book.sending)return;var tt=bookTot(),l=bookSel();if(!tt.n||!S.book.date||!S.book.time||!S.book.name.trim())return;
+    var dep=depositFor(tt.min),op=opList().filter(function(o){return o[0]===S.book.op})[0];
+    S.book.sending=true;refreshCta();
+    var rid=uid('r'),notes=[];if(tt.range)notes.push('Tarif final à confirmer.');if(outHours(S.book.date,S.book.time))notes.push('Hors horaires : majoration possible.');if(dep>0&&op)notes.push('Acompte annoncé via '+op[1]+'.');
+    var data={clientName:S.book.name.trim().slice(0,80),phone:S.book.phone.trim().slice(0,30),serviceId:l.length===1?l[0].id:'',serviceName:tt.names.join(' + ').slice(0,300),price:tt.min,date:S.book.date,start:S.book.time,end:toTime(toMin(S.book.time)+tt.dur),duration:tt.dur,status:'pending',source:'site',note:notes.join(' ').slice(0,300),reminded:false,createdAt:Date.now(),deposit:dep,depositPaid:false};
+    var ok=true;try{if(!db)throw 0;await db.doc('rdv/'+rid).set(data)}catch(x){ok=false}
+    S.book.sending=false;S.book.sent={ok:ok,id:rid,dep:dep,wa:wa(S.cfg.whatsapp,bookMsg(ok)),recap:listFr(tt.names)+', le '+fmtLong(S.book.date)+' à '+S.book.time+'.'};
+    refreshBook();var bn=$('#bk-rest');if(bn&&bn.scrollIntoView)bn.scrollIntoView({behavior:'smooth',block:'center'});return}
   if(a==='copynum'){try{await navigator.clipboard.writeText(v);toast('Numéro copié')}catch(x){toast('Sélectionnez le numéro pour le copier')}return}
   if(a==='shift'){S.agendaDate=addDays(S.agendaDate,Number(v));render();return}
   if(a==='gotoday'){S.agendaDate=todayStr();render();return}
@@ -498,6 +525,7 @@ document.addEventListener('click',async function(e){
   if(a==='seed'){var sd=window.SEED;if(!sd)return;try{await db.doc('config/main').set(sd.config);for(var sdI=0;sdI<sd.services.length;sdI++){await db.doc('services/'+sd.services[sdI].id).set(sd.services[sdI].data)}toast('Prestations chargées')}catch(sdE){fail(sdE)}return}
   if(a==='status'){var r=S.rdv.filter(function(x){return x.id===id})[0];await patchRdv(id,{status:v});toast(STATUS[v]);return}
   if(a==='dep'){await patchRdv(id,{depositPaid:v==='1'});toast('Acompte noté comme reçu');return}
+  if(a==='valid'){await patchRdv(id,{depositPaid:true,status:'confirmed'});toast('Acompte reçu, rendez-vous confirmé');return}
   if(a==='reminded'){await patchRdv(id,{reminded:v==='1'});return}
   if(a==='newrdv'){rdvModal({clientName:el.getAttribute('data-name')||'',phone:el.getAttribute('data-phone')||'',date:S.agendaDate,serviceId:(bk()||{}).id,duration:(bk()||{}).duration||30,price:(bk()||{}).price});return}
   if(a==='editrdv'){rdvModal(S.rdv.filter(function(x){return x.id===id})[0]);return}
@@ -532,11 +560,13 @@ document.addEventListener('submit',function(e){e.preventDefault();if(e.target.id
 document.addEventListener('input',function(e){
   if(e.target.id==='cq'){S.clientQ=e.target.value;var pos=e.target.selectionStart;render();var n=$('#cq');if(n){n.focus();try{n.setSelectionRange(pos,pos)}catch(x){}}}
   if(e.target.id==='bk-name'){S.book.name=e.target.value;refreshCta()}
+  if(e.target.id==='bk-phone'){S.book.phone=e.target.value}
   if(e.target.id==='f-name'){var c=buildClients().filter(function(c){return c.name===e.target.value})[0];if(c&&!$('#f-phone').value)$('#f-phone').value=c.phone}
 });
 document.addEventListener('change',function(e){
   if(e.target.id==='f-svc'){var s=S.services.filter(function(x){return x.id===e.target.value})[0];if(s){$('#f-dur').value=s.duration;$('#f-price').value=s.price}}
   if(e.target.id==='bk-name'){S.book.name=e.target.value;refreshCta()}
+  if(e.target.id==='bk-phone'){S.book.phone=e.target.value}
   if(e.target.id==='bk-date'||e.target.id==='bk-time'){S.book[e.target.id==='bk-date'?'date':'time']=e.target.value;refreshBook()}
   if(e.target.id==='bk-ok'){S.book.ok=e.target.checked;refreshCta()}
   if(e.target.id==='f-svc'&&!$('#rdvform').getAttribute('data-id')){var s2=S.services.filter(function(x){return x.id===e.target.value})[0];if(s2)$('#f-dep').value=depositFor(s2.price)}
