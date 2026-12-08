@@ -445,12 +445,22 @@ function closeModal(){S.modal=null;S.delArm=false;$('#modalhost').innerHTML='';r
 function openModal(html){$('#modalhost').innerHTML='<div class="modalbg" data-act="bg"><div class="modal" role="dialog" aria-modal="true">'+html+'</div></div>';var f=$('#modalhost input,#modalhost select');if(f&&!/iPhone|Android/.test(navigator.userAgent))f.focus()}
 function bk(){return S.services.filter(function(s){return s.active!==false&&!s.extra})[0]}
 function svcOptions(sel){return S.services.filter(function(s){return(s.active!==false&&!s.extra)||s.id===sel}).map(function(s){return '<option value="'+esc(s.id)+'"'+(s.id===sel?' selected':'')+'>'+esc(s.name)+'</option>'}).join('')}
+function rdvSelIds(r){
+  var ids=Array.isArray(r.serviceIds)?r.serviceIds.slice():(r.serviceId?[r.serviceId]:[]);
+  if(!ids.length&&r.serviceName){var nm=String(r.serviceName).split(' + ');ids=S.services.filter(function(x){return nm.indexOf(x.name)>=0}).map(function(x){return x.id})}
+  return ids;
+}
+function svcChecks(sel){
+  var list=S.services.filter(function(x){return x.active!==false||sel.indexOf(x.id)>=0});
+  if(!list.length)return '<p class="small muted">Aucune prestation (ajoutez-en dans Réglages).</p>';
+  return '<div style="max-height:210px;overflow:auto;display:grid;gap:2px;border:1px solid var(--line,rgba(255,255,255,.12));border-radius:10px;padding:6px 8px">'+list.map(function(x){return '<label style="grid-auto-flow:column;align-items:center;justify-content:start;gap:8px;font-weight:500;padding:4px 0"><input type="checkbox" class="f-svc-cb" value="'+esc(x.id)+'" style="width:auto"'+(sel.indexOf(x.id)>=0?' checked':'')+'><span>'+esc(x.name)+' <span class="muted">· '+esc(priceLabel(x))+' · '+esc(durLabel(Number(x.duration)||0))+'</span></span></label>'}).join('')+'</div>';
+}
 function rdvModal(r){
   var isNew=!r.id,cl=buildClients();
   var h='<div class="row between" style="margin-bottom:12px"><h2 style="margin:0">'+(isNew?'Nouveau rendez-vous':'Modifier le rendez-vous')+'</h2><button class="btn sm ghost" data-act="close">Fermer</button></div>'
    +'<form class="form" id="rdvform" data-id="'+esc(r.id||'')+'"><datalist id="cl-list">'+cl.map(function(c){return '<option value="'+esc(c.name)+'">'}).join('')+'</datalist>'
    +'<div class="two"><label>Nom de la cliente<input id="f-name" list="cl-list" required value="'+esc(r.clientName||'')+'" autocomplete="off"></label><label>Téléphone / WhatsApp<input id="f-phone" inputmode="tel" value="'+esc(r.phone||'')+'" placeholder="22890000000"></label></div>'
-   +'<label>Prestation<select id="f-svc">'+(S.services.length?'':'<option value="">Aucune prestation (ajoutez-en dans Réglages)</option>')+(r.id&&!r.serviceId&&r.serviceName?'<option value="" selected>'+esc(r.serviceName)+'</option>':'')+svcOptions(r.serviceId)+'</select></label>'
+   +'<div class="form"><div class="small muted" style="font-weight:600">Prestations (une ou plusieurs)</div>'+svcChecks(rdvSelIds(r))+'<div class="small muted" id="f-svc-sum"></div></div>'
    +'<div class="two"><label>Date<input id="f-date" type="date" required value="'+esc(r.date||S.agendaDate)+'"></label><label>Heure de début<input id="f-start" type="time" required step="900" value="'+esc(r.start||'10:00')+'"></label></div>'
    +'<div class="two"><label>Durée (min)<input id="f-dur" type="number" min="5" step="5" value="'+esc(r.duration||30)+'"></label><label>Prix ('+esc(S.cfg.currency)+')<input id="f-price" type="number" min="0" step="any" value="'+esc(r.price==null?'':r.price)+'"></label></div>'
    +'<div class="two"><label>Acompte ('+esc(S.cfg.currency)+')<input id="f-dep" type="number" min="0" step="any" value="'+esc(r.deposit!=null?r.deposit:(r.id?0:depositFor(r.price)))+'"></label><label style="grid-auto-flow:column;align-items:center;justify-content:start;gap:8px;padding-top:20px"><input type="checkbox" id="f-deppaid" style="width:auto"'+(r.depositPaid?' checked':'')+'>Acompte reçu</label></div>'
@@ -485,10 +495,10 @@ function csvText(kind){
 /* ---------- écritures ---------- */
 function fail(e){toast('Enregistrement impossible'+(e&&e.code?' ('+e.code+')':'')+'. Vérifiez vos droits d\'éditeur.')}
 async function saveRdv(form){
-  var id=form.getAttribute('data-id')||uid('r'),sv=S.services.filter(function(s){return s.id===$('#f-svc').value})[0];
+  var id=form.getAttribute('data-id')||uid('r'),selIds=Array.prototype.slice.call(document.querySelectorAll('.f-svc-cb:checked')).map(function(x){return x.value}),svs=S.services.filter(function(x){return selIds.indexOf(x.id)>=0});
   var start=$('#f-start').value,dur=Math.max(5,Number($('#f-dur').value)||30);
   var old=S.rdv.filter(function(r){return r.id===id})[0]||{};
-  var data={clientName:$('#f-name').value.trim(),phone:$('#f-phone').value.trim(),serviceId:sv?sv.id:'',serviceName:sv?sv.name:(old.serviceName||'Prestation'),price:Number($('#f-price').value)||0,date:$('#f-date').value,start:start,end:toTime(toMin(start)+dur),duration:dur,
+  var data={clientName:$('#f-name').value.trim(),phone:$('#f-phone').value.trim(),serviceId:svs.length===1?svs[0].id:'',serviceIds:svs.map(function(x){return x.id}),serviceName:svs.length?svs.map(function(x){return x.name}).join(' + '):(old.serviceName||'Prestation'),price:Number($('#f-price').value)||0,date:$('#f-date').value,start:start,end:toTime(toMin(start)+dur),duration:dur,
    status:$('#f-status').value,source:$('#f-src').value,note:$('#f-note').value.trim(),reminded:!!old.reminded,createdAt:old.createdAt||Date.now(),deposit:Math.max(0,Number($('#f-dep').value)||0),depositPaid:$('#f-deppaid').checked};
   if(old.demo)data.demo=true;
   if(!data.clientName||!data.date||!start)return;
@@ -564,12 +574,11 @@ document.addEventListener('input',function(e){
   if(e.target.id==='f-name'){var c=buildClients().filter(function(c){return c.name===e.target.value})[0];if(c&&!$('#f-phone').value)$('#f-phone').value=c.phone}
 });
 document.addEventListener('change',function(e){
-  if(e.target.id==='f-svc'){var s=S.services.filter(function(x){return x.id===e.target.value})[0];if(s){$('#f-dur').value=s.duration;$('#f-price').value=s.price}}
+  if(e.target.classList&&e.target.classList.contains('f-svc-cb')){var ck=Array.prototype.slice.call(document.querySelectorAll('.f-svc-cb:checked')).map(function(x){return x.value}),ls=S.services.filter(function(x){return ck.indexOf(x.id)>=0}),pm=0,du=0;ls.forEach(function(x){pm+=Number(x.price)||0;du+=Number(x.duration)||0});if(ls.length){$('#f-dur').value=du;$('#f-price').value=pm;if(!$('#rdvform').getAttribute('data-id'))$('#f-dep').value=depositFor(pm)}var sm=$('#f-svc-sum');if(sm)sm.textContent=ls.length>1?ls.length+' prestations : '+durLabel(du)+', '+money(pm):''}
   if(e.target.id==='bk-name'){S.book.name=e.target.value;refreshCta()}
   if(e.target.id==='bk-phone'){S.book.phone=e.target.value}
   if(e.target.id==='bk-date'||e.target.id==='bk-time'){S.book[e.target.id==='bk-date'?'date':'time']=e.target.value;refreshBook()}
   if(e.target.id==='bk-ok'){S.book.ok=e.target.checked;refreshCta()}
-  if(e.target.id==='f-svc'&&!$('#rdvform').getAttribute('data-id')){var s2=S.services.filter(function(x){return x.id===e.target.value})[0];if(s2)$('#f-dep').value=depositFor(s2.price)}
 });
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&S.modal)closeModal()});
 
